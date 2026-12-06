@@ -1,0 +1,12 @@
+name: Container build
+on: [push, pull_request]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t litstore .
+      - run: |
+          docker run -d --name litstore -p 8080:80 litstore
+          curl --retry 5 --retry-connrefused -fsS http://localhost:8080/
+          curl -fsS http://localhost:8080/data/books.json

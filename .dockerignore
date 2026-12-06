@@ -1,0 +1,9 @@
+.git
+.github
+.vscode
+.idea
+*.zip
+*.log
+.DS_Store
+Thumbs.db
+README.md
