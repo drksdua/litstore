@@ -1,12 +1,91 @@
-name: Container build
-on: [push, pull_request]
+name: LitStore CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: litstore-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
+  test:
+    name: Build and test Docker image
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - run: docker build -t litstore .
-      - run: |
-          docker run -d --name litstore -p 8080:80 litstore
-          curl --retry 5 --retry-connrefused -fsS http://localhost:8080/
-          curl -fsS http://localhost:8080/data/books.json
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t litstore:test .
+
+      - name: Start test container
+        run: docker run -d --name litstore-ci -p 127.0.0.1:8080:80 litstore:test
+
+      - name: Verify homepage and catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 15 --retry-delay 2 --retry-all-errors http://127.0.0.1:8080/ -o /tmp/litstore.html
+          grep -qi 'LitStore' /tmp/litstore.html
+          curl --fail --silent --show-error --retry 15 --retry-delay 2 --retry-all-errors http://127.0.0.1:8080/data/books.json -o /tmp/books.json
+          python3 - <<'PY'
+          import json
+          with open('/tmp/books.json', encoding='utf-8') as f:
+              books = json.load(f)
+          assert isinstance(books, list) and len(books) == 50, 'Expected 50 books'
+          print('Smoke test passed: 50 books')
+          PY
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker logs litstore-ci || true
+
+      - name: Remove test container
+        if: always()
+        run: docker rm -f litstore-ci || true
+
+  deploy:
+    name: Publish to Docker Hub and deploy to Azure
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: drksdua
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            drksdua/litstore:latest
+            drksdua/litstore:sha-${{ github.sha }}
+
+      - name: Log in to Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Deploy image to Azure Container Apps
+        uses: azure/cli@v2
+        with:
+          inlineScript: |
+            az extension add --name containerapp --upgrade
+            az containerapp update \
+              --resource-group litstore-rg \
+              --name litstore-app \
+              --image "docker.io/drksdua/litstore:sha-${{ github.sha }}"
