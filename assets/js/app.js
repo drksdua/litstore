@@ -883,7 +883,7 @@ const isObject = value => value && typeof value === 'object' && !Array.isArray(v
 const objectData = key => { const value = storage.get(key, {}); return isObject(value) ? value : {}; };
 const arrayData = key => { const value = storage.get(key, []); return Array.isArray(value) ? value : []; };
 // One fallback for a new browser; a name saved in the buyer's profile takes precedence.
-const DEFAULT_BUYER_NAME = 'Олександр Читач';
+const DEFAULT_BUYER_NAME = 'Юрій';
 const PROFILE_NAME_MAX = 80;
 const normalizeProfileName = value => typeof value === 'string' ? value.normalize('NFC').replace(/\s+/gu, ' ').trim() : '';
 function profileNameError(name) {
